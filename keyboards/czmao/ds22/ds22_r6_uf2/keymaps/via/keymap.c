@@ -53,9 +53,8 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                     break;
                 case id_czm_bootloader_kb:
                     /* Enter bootloader = system QK_BOOT behaviour.
-                     * bootloader.c's bootloader_jump() override writes the
-                     * CherryUF2 double-tap magic, so this lands in the UF2
-                     * drive. */
+                     * bootloader.c's bootloader_jump() override writes
+                     * uf2boot's MAGIC_BOOT, so this lands in the UF2 drive. */
                     reset_keyboard();
                     break;
                 case id_czm_nkro_kb:

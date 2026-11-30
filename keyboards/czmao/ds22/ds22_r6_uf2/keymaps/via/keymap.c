@@ -61,7 +61,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 case id_czm_nkro_kb:
                     clear_keyboard();
                     keymap_config.nkro = (*value_data != 0);
-                    eeconfig_update_keymap(keymap_config.raw);
+                    eeconfig_update_keymap(&keymap_config);
                     clear_keyboard();
                     break;
                 default:
@@ -77,27 +77,14 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
     }
 }
 
-/* VIA web (v3) probes the keyboard name (id_get_keyboard_value +
- * id_qmk_keyboard_name = 0x06) right after the protocol-version handshake.
- * QMK v21's via.c predates that command and answers 0xFF, which hangs the
- * VIA web loading screen forever. Answer it with the product string. Also
- * answer the get direction of device indication (0x05) with 0, which newer
- * VIA apps read while connecting; the set direction is already handled by
- * via.c. Anything else falls through to the stock handler (which also
- * dispatches via_custom_value_command_kb above). */
+/* QMK's standard handler only supports setting device indication. Newer
+ * VIA clients may read it while connecting, so answer the get direction with
+ * zero. Keycodes version (0x06) must fall through to via.c: VIA protocol 13
+ * clients require its four-byte BCD response before they can finish loading. */
 #define VIA_ID_DEVICE_INDICATION 0x05
-#define VIA_ID_QMK_KEYBOARD_NAME 0x06
 
 bool via_command_kb(uint8_t *data, uint8_t length) {
     if (data[0] == id_get_keyboard_value) {
-        if (data[1] == VIA_ID_QMK_KEYBOARD_NAME) {
-            memset(data, 0, length);
-            data[0] = id_get_keyboard_value;
-            data[1] = VIA_ID_QMK_KEYBOARD_NAME;
-            strlcpy((char *)&data[2], PRODUCT, length - 2);
-            raw_hid_send(data, length);
-            return true;
-        }
         if (data[1] == VIA_ID_DEVICE_INDICATION) {
             memset(data, 0, length);
             data[0] = id_get_keyboard_value;

@@ -1,46 +1,49 @@
-# CZMAO DS22
+# CZMAO DS22 R6
 
-A 22-key hotswap numpad with per-key WS2812 RGB, powered by STM32F103.
+A 22-key hotswap numpad with per-key WS2812 RGB. This directory contains the
+R6 STM32/UF2 and AT32/UF2 firmware sources.
 
 * Keyboard Maintainer: [micahyy](https://github.com/micahyy)
-* Hardware Supported: CZMAO DS22 PCB (STM32F103, direct matrix)
+* Hardware Supported: CZMAO DS22 R6 PCB
 * Hardware Availability: [CZMAO on Taobao](https://caizimao.taobao.com)
 
-## Bootloader
+## Variants
 
-Enter the bootloader in 3 ways:
+| Directory | MCU | Bootloader |
+|-----------|-----|------------|
+| `ds22_r6_uf2` | STM32F103 / APM32F103 compatible | CherryUF2, 16KB |
+| `ds22_r6_at32` | AT32F403A | CherryUF2 AT32 port, 16KB |
 
-* **Bootmagic reset**: Hold down the key at (0,0) in the matrix (top-left key) and plug in the keyboard
-* **Physical reset button**: Double-tap the RESET button on the PCB
-* **Keycode in layout**: Press the key mapped to `QK_BOOT` if available
+Both variants use a 16KB UF2 bootloader at `0x08000000` and place the
+application at `0x08004000`. After the bootloader is installed, firmware can
+be updated over USB by copying a `.uf2` file to the exposed USB drive.
 
 ## Building
 
-Make sure you have the QMK firmware checked out and set up:
+STM32/UF2 variant:
 
-    qmk compile -kb czmao/ds22 -km default
-    qmk compile -kb czmao/ds22 -km via
+    qmk compile -kb czmao/ds22_r6_uf2 -km default
+    qmk compile -kb czmao/ds22_r6_uf2 -km via
 
-Flashing example for this keyboard:
+AT32 variant:
 
-    qmk flash -kb czmao/ds22 -km default
+    qmk compile -kb czmao/ds22_r6_at32 -km default
+    qmk compile -kb czmao/ds22_r6_at32 -km via
 
-See the [build environment setup](https://docs.qmk.fm/#/getting_started_build_tools) and the
-[make instructions](https://docs.qmk.fm/#/getting_started_make_guide) for more information.
+The AT32 build produces a `.bin`; convert it to UF2 with the script in
+`ds22_r6_at32/scripts/bin2uf2.py` as described in that variant's README.
 
 ## VIA
 
-The `via` keymap has VIA enabled. Load the VIA JSON definition from the
-[VIA definitions repo](https://github.com/micahyy/micahyy.github.io/tree/main/definitions/v3).
+The `via` keymaps enable VIA. The STM32/UF2 VIA definition is
+`ds22_r6_uf2/via/czmao_ds22_r6_uf2_via.json`.
 
 ## Hardware Specs
 
 | Spec | Details |
 |------|---------|
-| MCU | STM32F103 (ARM Cortex-M3) |
 | Matrix | Direct (5 rows, non-rectangular, 22 keys) |
 | Switches | Hotswap, 3-pin & 5-pin MX compatible |
-| RGB | WS2812 per-key, QMK RGB Matrix (40+ effects) |
+| RGB | WS2812 per-key, QMK RGB Matrix |
 | Connector | USB-C |
-| Bootloader | STM32duino (DFU) |
 | PCB Color | White |

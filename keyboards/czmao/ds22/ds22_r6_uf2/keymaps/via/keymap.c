@@ -14,6 +14,23 @@ enum via_czm_value {
     id_czm_nkro_kb       = 3, /* 全键无冲 NKRO on/off (0=6KRO, 1=NKRO) */
 };
 
+/* via.c only calls raw_hid_send() after the whole command dispatch returns
+ * (quantum/via.c:504). Resetting the MCU inside the handler kills the ack,
+ * so the VIA client times out with a yellow "!". Set a pending flag instead
+ * and perform the reset later from matrix_scan_user(). The delay must be
+ * NON-BLOCKING: the client fires follow-up reads right after the ack, and a
+ * wait_ms() here stalls the main loop so those reads never get answered and
+ * time out anyway. Keep answering commands for a full second, then reset in
+ * an idle window: the client sees a clean disconnect and prompts reconnect. */
+enum czm_pending_action {
+    CZM_ACTION_NONE = 0,
+    CZM_ACTION_FACTORY_RESET,
+    CZM_ACTION_BOOTLOADER,
+};
+static volatile uint8_t czm_pending_action = CZM_ACTION_NONE;
+static uint32_t czm_pending_timer = 0;
+#define CZM_RESET_DELAY_MS 400
+
 void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
     uint8_t *command_id = &data[0];
     uint8_t *channel_id = &data[1];
@@ -46,17 +63,17 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 case id_czm_reset_kb:
                     /* Factory reset = system QK_CLEAR_EEPROM behaviour: disable
                      * eeconfig and soft-reset. Reboots into the firmware and
-                     * reloads defaults. */
-                    eeconfig_disable();
-                    clear_keyboard();
-                    soft_reset_keyboard();
+                     * reloads defaults. Deferred so the ack is sent first. */
+                    czm_pending_timer = timer_read32();
+                    czm_pending_action = CZM_ACTION_FACTORY_RESET;
                     break;
                 case id_czm_bootloader_kb:
                     /* Enter bootloader = system QK_BOOT behaviour.
                      * bootloader.c's bootloader_jump() override writes the
-                     * CherryUF2 double-tap magic, so this lands in the UF2
-                     * drive. */
-                    reset_keyboard();
+                     * uf2boot MAGIC_BOOT word, so this lands in the UF2
+                     * drive. Deferred so the ack is sent first. */
+                    czm_pending_timer = timer_read32();
+                    czm_pending_action = CZM_ACTION_BOOTLOADER;
                     break;
                 case id_czm_nkro_kb:
                     clear_keyboard();
@@ -77,27 +94,14 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
     }
 }
 
-/* VIA web (v3) probes the keyboard name (id_get_keyboard_value +
- * id_qmk_keyboard_name = 0x06) right after the protocol-version handshake.
- * QMK v21's via.c predates that command and answers 0xFF, which hangs the
- * VIA web loading screen forever. Answer it with the product string. Also
- * answer the get direction of device indication (0x05) with 0, which newer
- * VIA apps read while connecting; the set direction is already handled by
- * via.c. Anything else falls through to the stock handler (which also
- * dispatches via_custom_value_command_kb above). */
+/* QMK's standard handler only supports setting device indication. Newer
+ * VIA clients may read it while connecting, so answer the get direction with
+ * zero. Keycodes version (0x06) must fall through to via.c: VIA protocol 13
+ * clients require its four-byte BCD response before they can finish loading. */
 #define VIA_ID_DEVICE_INDICATION 0x05
-#define VIA_ID_QMK_KEYBOARD_NAME 0x06
 
 bool via_command_kb(uint8_t *data, uint8_t length) {
     if (data[0] == id_get_keyboard_value) {
-        if (data[1] == VIA_ID_QMK_KEYBOARD_NAME) {
-            memset(data, 0, length);
-            data[0] = id_get_keyboard_value;
-            data[1] = VIA_ID_QMK_KEYBOARD_NAME;
-            strlcpy((char *)&data[2], PRODUCT, length - 2);
-            raw_hid_send(data, length);
-            return true;
-        }
         if (data[1] == VIA_ID_DEVICE_INDICATION) {
             memset(data, 0, length);
             data[0] = id_get_keyboard_value;
@@ -118,6 +122,24 @@ void keyboard_pre_init_user(void) {
 
 void matrix_init_user(void) {
     rgb_matrix_set_color_all(0, 0, 0);
+}
+
+void matrix_scan_user(void) {
+    if (czm_pending_action == CZM_ACTION_NONE) {
+        return;
+    }
+    if (timer_elapsed32(czm_pending_timer) < CZM_RESET_DELAY_MS) {
+        return; /* keep serving VIA queries until the window closes */
+    }
+    uint8_t action = czm_pending_action;
+    czm_pending_action = CZM_ACTION_NONE;
+    clear_keyboard();
+    if (action == CZM_ACTION_FACTORY_RESET) {
+        eeconfig_disable();
+        soft_reset_keyboard();
+    } else {
+        reset_keyboard();
+    }
 }
 
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
